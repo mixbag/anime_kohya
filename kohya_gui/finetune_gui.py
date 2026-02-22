@@ -39,6 +39,7 @@ from .class_huggingface import HuggingFace
 from .class_metadata import MetaData
 from .class_gui_config import KohyaSSGUIConfig
 from .class_flux1 import flux1Training
+from .class_anima import animaTraining
 
 from .custom_logging import setup_logging
 
@@ -243,6 +244,27 @@ def save_configuration(
     double_blocks_to_swap,
     mem_eff_save,
     apply_t5_attn_mask,
+    # Anima
+    qwen3,
+    anima_vae,
+    llm_adapter_path,
+    t5_tokenizer_path,
+    anima_timestep_sampling,
+    anima_discrete_flow_shift,
+    anima_sigmoid_scale,
+    qwen3_max_token_length,
+    t5_max_token_length,
+    anima_split_attn,
+    anima_cache_text_encoder_outputs,
+    anima_cache_text_encoder_outputs_to_disk,
+    anima_blocks_to_swap,
+    anima_unsloth_offload_checkpointing,
+    anima_torch_compile,
+    anima_disable_mmap_load_safetensors,
+    vae_chunk_size,
+    vae_disable_cache,
+    anima_train_llm_adapter,
+    anima_checkbox,
 ):
     # Get list of function parameters and values
     parameters = list(locals().items())
@@ -459,6 +481,27 @@ def open_configuration(
     double_blocks_to_swap,
     mem_eff_save,
     apply_t5_attn_mask,
+    # Anima
+    qwen3,
+    anima_vae,
+    llm_adapter_path,
+    t5_tokenizer_path,
+    anima_timestep_sampling,
+    anima_discrete_flow_shift,
+    anima_sigmoid_scale,
+    qwen3_max_token_length,
+    t5_max_token_length,
+    anima_split_attn,
+    anima_cache_text_encoder_outputs,
+    anima_cache_text_encoder_outputs_to_disk,
+    anima_blocks_to_swap,
+    anima_unsloth_offload_checkpointing,
+    anima_torch_compile,
+    anima_disable_mmap_load_safetensors,
+    vae_chunk_size,
+    vae_disable_cache,
+    anima_train_llm_adapter,
+    anima_checkbox,
     training_preset,
 ):
     # Get list of function parameters and values
@@ -681,6 +724,27 @@ def train_model(
     double_blocks_to_swap,
     mem_eff_save,
     apply_t5_attn_mask,
+    # Anima
+    qwen3,
+    anima_vae,
+    llm_adapter_path,
+    t5_tokenizer_path,
+    anima_timestep_sampling,
+    anima_discrete_flow_shift,
+    anima_sigmoid_scale,
+    qwen3_max_token_length,
+    t5_max_token_length,
+    anima_split_attn,
+    anima_cache_text_encoder_outputs,
+    anima_cache_text_encoder_outputs_to_disk,
+    anima_blocks_to_swap,
+    anima_unsloth_offload_checkpointing,
+    anima_torch_compile,
+    anima_disable_mmap_load_safetensors,
+    vae_chunk_size,
+    vae_disable_cache,
+    anima_train_llm_adapter,
+    anima_checkbox,
 ):
     # Get list of function parameters and values
     parameters = list(locals().items())
@@ -715,6 +779,14 @@ def train_model(
     # Validate paths
     #
 
+    if anima_checkbox:
+        if qwen3 == "":
+            log.error("Anima training requires a valid Qwen3 text encoder path.")
+            return TRAIN_BUTTON_VISIBLE
+        if anima_vae == "":
+            log.error("Anima training requires a valid Qwen-Image VAE path.")
+            return TRAIN_BUTTON_VISIBLE
+
     if not validate_file_path(dataset_config):
         return TRAIN_BUTTON_VISIBLE
 
@@ -727,6 +799,10 @@ def train_model(
     if not validate_folder_path(
         logging_dir, can_be_written_to=True, create_if_not_exists=True
     ):
+        return TRAIN_BUTTON_VISIBLE
+
+    if output_dir == "":
+        log.error("Output folder path is missing. Please specify an output directory.")
         return TRAIN_BUTTON_VISIBLE
 
     if not validate_folder_path(
@@ -761,6 +837,16 @@ def train_model(
     else:
         # create caption json file
         if generate_caption_database:
+            # Delete existing metadata files to prevent stale entries from previous datasets
+            caption_metadata_path = os.path.join(train_dir, caption_metadata_filename) if train_dir else caption_metadata_filename
+            latent_metadata_path = os.path.join(train_dir, latent_metadata_filename) if train_dir else latent_metadata_filename
+            if os.path.exists(caption_metadata_path):
+                log.info(f"Removing existing caption metadata file: {caption_metadata_path}")
+                os.remove(caption_metadata_path)
+            if os.path.exists(latent_metadata_path):
+                log.info(f"Removing existing latent metadata file: {latent_metadata_path}")
+                os.remove(latent_metadata_path)
+
             # Define the command components
             run_cmd = [
                 PYTHON,
@@ -792,8 +878,8 @@ def train_model(
             if not print_only:
                 subprocess.run(run_cmd, env=env)
 
-        # create images buckets
-        if generate_image_buckets:
+        # create images buckets (skip for Anima since Anima VAE requires online VAE encoding)
+        if generate_image_buckets and not anima_checkbox:
             # Build the command to run the preparation script
             run_cmd = [
                 PYTHON,
@@ -915,22 +1001,24 @@ def train_model(
         run_cmd.append(rf"{scriptdir}/sd-scripts/sd3_train.py")
     elif flux1_checkbox:
         run_cmd.append(rf"{scriptdir}/sd-scripts/flux_train.py")
+    elif anima_checkbox:
+        run_cmd.append(rf"{scriptdir}/sd-scripts/anima_train.py")
     else:
         run_cmd.append(rf"{scriptdir}/sd-scripts/fine_tune.py")
 
-    in_json = (
-        f"{train_dir}/{latent_metadata_filename}"
-        if use_latent_files == "Yes"
-        else f"{train_dir}/{caption_metadata_filename}"
-    )
+    target_metadata_filename = caption_metadata_filename if (anima_checkbox or use_latent_files != "Yes") else latent_metadata_filename
+    in_json = f"{train_dir}/{target_metadata_filename}" if train_dir != "" else f"{target_metadata_filename}"
     cache_text_encoder_outputs = (
         (sdxl_checkbox and sdxl_cache_text_encoder_outputs)
         or (sd3_checkbox and sd3_cache_text_encoder_outputs)
         or (flux1_checkbox and flux1_cache_text_encoder_outputs)
+        or (anima_checkbox and anima_cache_text_encoder_outputs)
     )
     cache_text_encoder_outputs_to_disk = (
-        sd3_checkbox and sd3_cache_text_encoder_outputs_to_disk
-    ) or (flux1_checkbox and flux1_cache_text_encoder_outputs_to_disk)
+        (sd3_checkbox and sd3_cache_text_encoder_outputs_to_disk)
+        or (flux1_checkbox and flux1_cache_text_encoder_outputs_to_disk)
+        or (anima_checkbox and anima_cache_text_encoder_outputs_to_disk)
+    )
     no_half_vae = sdxl_checkbox and sdxl_no_half_vae
 
     if max_data_loader_n_workers in ("", None):
@@ -1084,6 +1172,25 @@ def train_model(
         "v_parameterization": v_parameterization,
         "v_pred_like_loss": v_pred_like_loss if v_pred_like_loss != 0 else None,
         "vae_batch_size": vae_batch_size if vae_batch_size != 0 else None,
+        # Anima specific parameters
+        "qwen3": qwen3 if anima_checkbox else None,
+        "vae": anima_vae if anima_checkbox else None,
+        "llm_adapter_path": llm_adapter_path if anima_checkbox else None,
+        "t5_tokenizer_path": t5_tokenizer_path if anima_checkbox else None,
+        "timestep_sampling": anima_timestep_sampling if anima_checkbox else timestep_sampling if flux1_checkbox else None,
+        "discrete_flow_shift": anima_discrete_flow_shift if anima_checkbox else discrete_flow_shift if flux1_checkbox else None,
+        "sigmoid_scale": anima_sigmoid_scale if anima_checkbox else None,
+        "qwen3_max_token_length": qwen3_max_token_length if anima_checkbox else None,
+        "t5_max_token_length": t5_max_token_length if anima_checkbox else None,
+        "attn_mode": xformers if anima_checkbox and xformers in ["xformers", "sdpa", "flash"] else "torch" if anima_checkbox else None,
+        "split_attn": anima_split_attn if anima_checkbox else None,
+        "blocks_to_swap": anima_blocks_to_swap if anima_checkbox else blocks_to_swap if flux1_checkbox else advanced_training.blocks_to_swap if advanced_training else None,
+        "unsloth_offload_checkpointing": anima_unsloth_offload_checkpointing if anima_checkbox else None,
+        "torch_compile": anima_torch_compile if anima_checkbox else None,
+        "disable_mmap_load_safetensors": anima_disable_mmap_load_safetensors if anima_checkbox else disable_mmap_load_safetensors if not disable_mmap_load_safetensors is None else False,
+        "vae_chunk_size": vae_chunk_size if anima_checkbox and vae_chunk_size != 0 else None,
+        "vae_disable_cache": vae_disable_cache if anima_checkbox else None,
+        "train_llm_adapter": anima_train_llm_adapter if anima_checkbox else None,
         "wandb_api_key": wandb_api_key,
         "wandb_run_name": wandb_run_name if wandb_run_name != "" else output_name,
         "weighted_captions": weighted_captions,
@@ -1146,7 +1253,9 @@ def train_model(
 
     current_datetime = datetime.now()
     formatted_datetime = current_datetime.strftime("%Y%m%d-%H%M%S")
-    tmpfilename = rf"{output_dir}/config_finetune-{formatted_datetime}.toml"
+    # Ensure output_dir is valid to avoid writing to drive root
+    config_output_dir = output_dir if output_dir else os.getcwd()
+    tmpfilename = rf"{config_output_dir}/config_finetune-{formatted_datetime}.toml"
     # Save the updated TOML data back to the file
     with open(tmpfilename, "w", encoding="utf-8") as toml_file:
         toml.dump(config_toml_data, toml_file)
@@ -1334,6 +1443,11 @@ def finetune_tab(
             # Add SD3 Parameters
             sd3_training = sd3Training(
                 headless=headless, config=config, sd3_checkbox=source_model.sd3_checkbox
+            )
+
+            # Add Anima Parameters
+            anima_training = animaTraining(
+                headless=headless, config=config, anima_checkbox=source_model.anima_checkbox, finetuning=True
             )
 
             with gr.Accordion("Advanced", open=False, elem_id="advanced_tab"):
@@ -1555,6 +1669,27 @@ def finetune_tab(
             flux1_training.double_blocks_to_swap,
             flux1_training.mem_eff_save,
             flux1_training.apply_t5_attn_mask,
+            # Anima Parameters
+            anima_training.qwen3,
+            anima_training.anima_vae,
+            anima_training.llm_adapter_path,
+            anima_training.t5_tokenizer_path,
+            anima_training.anima_timestep_sampling,
+            anima_training.anima_discrete_flow_shift,
+            anima_training.anima_sigmoid_scale,
+            anima_training.qwen3_max_token_length,
+            anima_training.t5_max_token_length,
+            anima_training.anima_split_attn,
+            anima_training.anima_cache_text_encoder_outputs,
+            anima_training.anima_cache_text_encoder_outputs_to_disk,
+            anima_training.anima_blocks_to_swap,
+            anima_training.anima_unsloth_offload_checkpointing,
+            anima_training.anima_torch_compile,
+            anima_training.anima_disable_mmap_load_safetensors,
+            anima_training.vae_chunk_size,
+            anima_training.vae_disable_cache,
+            anima_training.anima_train_llm_adapter,
+            source_model.anima_checkbox,
         ]
 
         configuration.button_open_config.click(

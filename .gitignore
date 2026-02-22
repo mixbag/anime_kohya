@@ -46,6 +46,7 @@ requirements_tmp_for_setup.txt
 presets/*/user_presets/*
 inputs
 outputs
+output
 dataset/**
 !dataset/**/
 !dataset/**/.gitkeep

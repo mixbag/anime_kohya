@@ -2019,7 +2019,7 @@ class DreamBoothDataset(BaseDataset):
                             # npz_paths are sorted, so if npz_path > img_path, img_path is not found
                             if npz_paths[npz_path_index][:l] > img_path[:l]:
                                 break
-                            if npz_paths[npz_path_index][:l] == img_path[:l]:  # found
+                            if npz_paths[npz_path_index][:l] == img_path[:l] and npz_paths[npz_path_index].endswith(strategy.cache_suffix):  # found
                                 found = True
                                 break
                             npz_path_index += 1  # next npz_path
@@ -2309,7 +2309,7 @@ class FineTuningDataset(BaseDataset):
                 if image_size is None:
                     image_without_ext = os.path.splitext(image_key)[0]
                     for candidate in npz_paths:
-                        if candidate.startswith(image_without_ext):
+                        if candidate.startswith(image_without_ext) and candidate.endswith(strategy.cache_suffix):
                             npz_path = candidate
                             break
                     if npz_path is not None:

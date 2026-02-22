@@ -22,9 +22,9 @@ class BasicTraining:
     def __init__(
         self,
         sdxl_checkbox: gr.Checkbox,
-        learning_rate_value: float = "1e-6",
+        learning_rate_value: float = 1e-6,
         lr_scheduler_value: str = "constant",
-        lr_warmup_value: float = "0",
+        lr_warmup_value: float = 0,
         lr_warmup_steps_value: int = 0,
         finetuning: bool = False,
         dreambooth: bool = False,
@@ -89,8 +89,8 @@ class BasicTraining:
                 minimum=1,
                 maximum=64,
                 label="Train batch size",
-                value=1,
-                step=self.config.get("basic.train_batch_size", 1),
+                value=self.config.get("basic.train_batch_size", 1),
+                step=1,
             )
             # Initialize the epoch number input
             self.epoch = gr.Number(
@@ -331,6 +331,11 @@ class BasicTraining:
                         self.old_lr_warmup_steps = 0
                     interactive=True
                     info=""
+                # Ensure values return as float/int, not strings
+                try: value = float(value)
+                except ValueError: value = 0.0
+                try: value_lr_warmup_steps = int(value_lr_warmup_steps)
+                except ValueError: value_lr_warmup_steps = 0
                 return gr.Slider(value=value, interactive=interactive, info=info), gr.Number(value=value_lr_warmup_steps, interactive=interactive, info=info)
             
             self.lr_scheduler.change(
